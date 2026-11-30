@@ -1,0 +1,130 @@
+"""CLI scout.
+
+  python -m scout run
+  python -m scout export --status siap_submit [--status valid ...] [--out file.csv]
+
+Konfigurasi dibaca dari environment (lihat .env.example). Tidak ada pengiriman
+otomatis ke form mana pun: `run` hanya mencari, memeriksa, dan menyimpan.
+"""
+
+import argparse
+import os
+import sys
+
+from .feeds import load_feeds
+from .fetch import Fetcher, DomainThrottle
+from .gemini import classify_gemini
+from .pipeline import run_scan
+from .queries import QUERIES
+from .search import SearchUnavailable, google_cse_search
+from .storage import SupabaseRestStore, export_csv
+
+DEFAULT_UA = "ScoutVerifikasi/0.1"
+
+
+def _env_int(name: str, default: int) -> int:
+    raw = os.environ.get(name, "").strip()
+    try:
+        return max(1, int(raw)) if raw else default
+    except ValueError:
+        sys.exit(f"{name} harus berupa angka")
+
+
+def _require(names):
+    missing = [n for n in names if not os.environ.get(n, "").strip()]
+    if missing:
+        sys.exit("Env belum di-set: " + ", ".join(missing))
+
+
+def cmd_run(args) -> int:
+    feeds = getattr(args, "feeds", None) or []
+    key = os.environ.get("GOOGLE_CSE_KEY", "").strip()
+    cx = os.environ.get("GOOGLE_CSE_CX", "").strip()
+    has_cse = bool(key and cx)
+    if not feeds and not has_cse:
+        _require(["GOOGLE_CSE_KEY", "GOOGLE_CSE_CX"])  # tanpa feed, CSE wajib
+    _require(["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"])
+    user_agent = os.environ.get("SCOUT_USER_AGENT", "").strip() or DEFAULT_UA
+    max_pages = _env_int("SCOUT_MAX_PAGES", 30)
+    allow = {d.strip().lower() for d in os.environ.get("SCOUT_ALLOW_DOMAINS", "").split(",") if d.strip()}
+    gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    gemini_model = os.environ.get("GEMINI_MODEL", "").strip() or "gemini-3.8-flash"
+
+    def search(q):
+        return google_cse_search(q, key, cx, user_agent=user_agent)
+
+    fetcher = Fetcher(user_agent, throttle=DomainThrottle(), allow_domains=allow)
+    classify_mid = None
+    if gemini_key:
+        classify_mid = lambda t, x, v: classify_gemini(t, x, v, gemini_key, gemini_model)  # noqa: E731
+
+    queries = list(QUERIES) if has_cse else []
+    if not has_cse:
+        print("GOOGLE_CSE_KEY/CX kosong: pencarian dilewati, hanya feed.", file=sys.stderr)
+    feed_urls = {}
+    if feeds:
+        feed_urls = load_feeds(feeds)
+        queries += list(feed_urls)
+
+    def search_all(q):
+        if q in feed_urls:
+            return [{"url": u, "title": "", "snippet": ""} for u in feed_urls[q]]
+        return search(q)
+
+    store = SupabaseRestStore(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
+    try:
+        stats = run_scan(queries, search_all, fetcher, store, max_pages,
+                         classify_mid=classify_mid)
+    except SearchUnavailable as e:
+        print(f"BERHENTI: {e}", file=sys.stderr)
+        print("Google CSE tidak bisa dipakai. Lihat README bagian 'Pencarian' untuk alternatif.",
+              file=sys.stderr)
+        return 3
+
+    print("--- ringkasan ---")
+    print(f"hasil pencarian        : {stats.searched}")
+    print(f"URL unik (canonical)   : {stats.unique_urls}")
+    print(f"sudah di database      : {stats.skipped_known}")
+    print(f"halaman diambil        : {stats.pages_fetched}")
+    print(f"dilewati saat ambil    : {sum(stats.skipped_fetch.values())} {dict(stats.skipped_fetch)}")
+    print(f"di bawah ambang        : {stats.below_threshold}")
+    print(f"panggilan Gemini       : {stats.gemini_calls}")
+    print(f"disimpan (baru)        : {stats.saved}")
+    return 0
+
+
+def cmd_export(args) -> int:
+    _require(["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"])
+    store = SupabaseRestStore(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
+    out = open(args.out, "w", newline="", encoding="utf-8") if args.out else sys.stdout
+    try:
+        n = export_csv(store, args.status, out)
+    finally:
+        if args.out:
+            out.close()
+    print(f"{n} baris diekspor", file=sys.stderr)
+    return 0
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(prog="scout", description="Scout kandidat situs ilegal untuk verifikasi manual")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p_run = sub.add_parser("run", help="cari, periksa, simpan kandidat")
+    p_run.add_argument("--feeds", nargs="+", choices=["openphish", "phishtank"],
+                       help="tambahkan URL dari feed publik (phishing)")
+    p_run.set_defaults(func=cmd_run)
+
+    p_exp = sub.add_parser("export", help="ekspor CSV untuk status tertentu")
+    p_exp.add_argument("--status", action="append", required=True,
+                       choices=["pending", "siap_submit", "sudah_submit", "valid", "ditolak", "duplikat"],
+                       help="bisa diulang: --status siap_submit --status valid")
+    p_exp.add_argument("--out", help="file tujuan (default: stdout)")
+    p_exp.set_defaults(func=cmd_export)
+
+    args = parser.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
