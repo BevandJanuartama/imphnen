@@ -1,19 +1,28 @@
 "use client";
 
-import { useState } from "react";
-import CopyUrl from "@/components/CopyUrl";
-import StatusForm from "@/components/StatusForm";
+import { useState, type ReactNode } from "react";
 import type { Candidate } from "@/lib/supabase";
+import { fullUrl } from "@/lib/url";
 
 function fmtDate(iso: string): string {
   return new Date(iso).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" });
 }
 
-export default function CandidateTable({ rows }: { rows: Candidate[] }) {
+export default function CandidateTable({
+  rows,
+  offset,
+  filters,
+}: {
+  rows: Candidate[];
+  offset: number;
+  filters: ReactNode;
+}) {
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [msg, setMsg] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<number | null>(null);
 
   const allSelected = rows.length > 0 && rows.every((r) => selected.has(r.id));
+  const chosen = rows.filter((r) => selected.has(r.id));
 
   function toggle(id: number) {
     setSelected((prev) => {
@@ -28,70 +37,96 @@ export default function CandidateTable({ rows }: { rows: Candidate[] }) {
     setSelected(allSelected ? new Set() : new Set(rows.map((r) => r.id)));
   }
 
-  async function copyUrls(list: Candidate[], label: string) {
-    const text = list.map((r) => r.canonical).join("\n");
+  async function copyText(text: string, label: string) {
     try {
       await navigator.clipboard.writeText(text);
-      setMsg(`${list.length} URL ${label} disalin`);
+      setMsg(label);
     } catch {
       setMsg("Clipboard diblokir browser. Seleksi teks secara manual.");
     }
   }
 
-  const chosen = rows.filter((r) => selected.has(r.id));
+  async function copyOne(r: Candidate) {
+    await copyText(fullUrl(r.canonical), "1 URL disalin");
+    setCopiedId(r.id);
+    setTimeout(() => setCopiedId((id) => (id === r.id ? null : id)), 1200);
+  }
+
+  // Coba buka di Chrome incognito (hanya jalan di Mac lokal). Jika gagal, buka tab biasa.
+  async function visit(r: Candidate) {
+    const href = fullUrl(r.canonical);
+    try {
+      const res = await fetch("/api/open", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: href }),
+      });
+      if (res.ok) {
+        setMsg(`Dibuka di Chrome incognito (${(await res.json()).how === "tab" ? "tab baru" : "jendela baru"})`);
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
+      setMsg(`Incognito gagal: ${data.error ?? res.status}. Dibuka sebagai tab biasa.`);
+    } catch {
+      setMsg("Incognito tidak tersedia. Dibuka sebagai tab biasa.");
+    }
+    window.open(href, "_blank", "noopener,noreferrer");
+  }
 
   return (
-    <>
-      <div className="bulk-bar">
-        <span className="muted">{chosen.length} dipilih</span>
+    <section className="panel">
+      <div className="toolbar">
+        {filters}
+        <div className="copy-actions">
         <button
           type="button"
-          className="btn-small"
+          className="btn"
           disabled={chosen.length === 0}
-          onClick={() => copyUrls(chosen, "yang dipilih")}
+          onClick={() =>
+            copyText(chosen.map((r) => fullUrl(r.canonical)).join("\n"), `${chosen.length} URL yang dipilih disalin`)
+          }
         >
           Salin yang dipilih
         </button>
         <button
           type="button"
-          className="btn-small secondary"
+          className="btn secondary"
           disabled={rows.length === 0}
-          onClick={() => copyUrls(rows, "dari daftar ini")}
+          onClick={() =>
+            copyText(rows.map((r) => fullUrl(r.canonical)).join("\n"), `${rows.length} URL di halaman ini disalin`)
+          }
         >
-          Salin semua di daftar
+          Salin halaman ini
         </button>
-        {chosen.length > 0 && (
-          <button type="button" className="btn-small secondary" onClick={() => setSelected(new Set())}>
-            Bersihkan pilihan
-          </button>
-        )}
-        {msg && <span className="form-msg">{msg}</span>}
+        </div>
       </div>
+      {msg && <p className="form-msg msg-line">{msg}</p>}
 
       <div className="table-scroll">
         <table>
           <thead>
             <tr>
-              <th>
+              <th className="col-check">
                 <input
                   type="checkbox"
-                  aria-label="Pilih semua"
+                  aria-label="Pilih semua di halaman ini"
                   checked={allSelected}
                   onChange={toggleAll}
                 />
               </th>
+              <th className="num col-no">No</th>
+              <th>URL</th>
+              <th className="col-act"></th>
+              <th className="col-act"></th>
               <th>Kategori</th>
-              <th>Skor</th>
-              <th>URL (canonical)</th>
-              <th>Judul &amp; bukti</th>
+              <th className="num">Skor</th>
               <th>Ditemukan</th>
-              <th>Status &amp; catatan</th>
             </tr>
           </thead>
           <tbody>
-            {rows.map((r) => (
+            {rows.map((r, i) => (
               <tr key={r.id} className={selected.has(r.id) ? "row-selected" : undefined}>
-                <td>
+                <td className="col-check">
                   <input
                     type="checkbox"
                     aria-label={`Pilih ${r.canonical}`}
@@ -99,38 +134,31 @@ export default function CandidateTable({ rows }: { rows: Candidate[] }) {
                     onChange={() => toggle(r.id)}
                   />
                 </td>
-                <td>{r.category ?? "-"}</td>
-                <td>{r.score?.toFixed(2) ?? "-"}</td>
-                <td>
-                  <CopyUrl value={r.canonical} />
-                  <div className="muted small">asal: {r.url}</div>
+                <td className="num col-no muted">{offset + i + 1}</td>
+                <td className="col-url"><code className="url-text">{fullUrl(r.canonical)}</code></td>
+                <td className="col-act">
+                  <button type="button" className="btn ghost small-btn" onClick={() => copyOne(r)}>
+                    {copiedId === r.id ? "Tersalin" : "Salin"}
+                  </button>
                 </td>
-                <td>
-                  <div>{r.title ?? "(tanpa judul)"}</div>
-                  <ul className="evidence">
-                    {(r.evidence ?? []).slice(0, 3).map((ev, i) => (
-                      <li key={i}>
-                        <span className="tag">{ev.grup ?? "bukti"}</span> {ev.kutipan}
-                      </li>
-                    ))}
-                  </ul>
-                  <div className="muted small">kueri: {r.query ?? "-"}</div>
+                <td className="col-act">
+                  <button type="button" className="btn ghost small-btn" onClick={() => visit(r)}>
+                    Kunjungi
+                  </button>
                 </td>
-                <td className="nowrap">{fmtDate(r.found_at)}</td>
-                <td>
-                  <StatusForm id={r.id} initialStatus={r.status} initialNote={r.review_note} />
-                  {r.reviewed_at && <div className="muted small">ditinjau: {fmtDate(r.reviewed_at)}</div>}
-                </td>
+                <td className="nowrap">{r.category ?? "-"}</td>
+                <td className="num">{r.score?.toFixed(2) ?? "-"}</td>
+                <td className="nowrap small muted">{fmtDate(r.found_at)}</td>
               </tr>
             ))}
             {rows.length === 0 && (
               <tr>
-                <td colSpan={7} className="muted">Belum ada kandidat.</td>
+                <td colSpan={8} className="muted empty">Belum ada kandidat.</td>
               </tr>
             )}
           </tbody>
         </table>
       </div>
-    </>
+    </section>
   );
 }

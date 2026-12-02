@@ -57,6 +57,8 @@ def load_feeds(names: List[str]) -> Dict[str, List[str]]:
             raise ValueError(f"feed tidak dikenal: {name}")
         try:
             out[f"feed:{name}"] = PARSERS[name](download(name))
-        except Exception:  # noqa: BLE001 - feed gagal tidak menghentikan run
+        except Exception as e:  # noqa: BLE001 - feed gagal tidak menghentikan run
+            import sys
+            print(f"[peringatan] feed {name} gagal diunduh: {type(e).__name__}", file=sys.stderr)
             out[f"feed:{name}"] = []
     return out

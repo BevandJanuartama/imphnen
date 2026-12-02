@@ -76,6 +76,38 @@ class Extracted:
         return len(self.news_signals) >= 2
 
 
+class _LinkParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.hrefs: List[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "a":
+            for k, v in attrs:
+                if k.lower() == "href" and v:
+                    self.hrefs.append(v.strip())
+
+
+def extract_links(html: str, base_url: str) -> List[str]:
+    """Link http(s) keluar dari halaman, sudah dijadikan absolut dan tanpa fragmen.
+
+    Hanya dibaca dari atribut href. Tidak ada link yang diklik atau diikuti di sini.
+    """
+    from urllib.parse import urldefrag, urljoin
+
+    p = _LinkParser()
+    p.feed(html)
+    p.close()
+    out: List[str] = []
+    seen = set()
+    for h in p.hrefs:
+        absolute, _ = urldefrag(urljoin(base_url, h))
+        if absolute.startswith(("http://", "https://")) and absolute not in seen:
+            seen.add(absolute)
+            out.append(absolute)
+    return out
+
+
 def _clean(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
 

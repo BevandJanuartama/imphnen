@@ -36,6 +36,14 @@ class Store:
     def insert(self, row: dict) -> bool:  # pragma: no cover - interface
         raise NotImplementedError
 
+    def scanned(self, canonicals: Iterable[str]) -> Set[str]:
+        """URL yang sudah pernah diperiksa (di tabel scanned_urls). Default: tidak ada."""
+        return set()
+
+    def mark_scanned(self, rows: List[dict]) -> None:
+        """Catat hasil pemeriksaan. Default: tidak mencatat apa-apa."""
+        return None
+
 
 def run_scan(
     queries: List[str],
@@ -65,10 +73,12 @@ def run_scan(
             pending.append((c, r["url"], q))
     stats.unique_urls = len(pending)
 
-    # 2) Lewati yang sudah ada di database
+    # 2) Lewati yang sudah ada sebagai kandidat ATAU sudah pernah diperiksa
     known = store.existing([c for c, _, _ in pending])
+    known |= store.scanned([c for c, _, _ in pending])
 
     # 3) Periksa halaman, batasi SCOUT_MAX_PAGES
+    to_mark: List[dict] = []
     for c, url, query in pending:
         if c in known:
             stats.skipped_known += 1
@@ -80,6 +90,9 @@ def run_scan(
         page = fetcher.fetch_html(url)
         if page.skipped_reason:
             stats.skip(page.skipped_reason)
+            # Gagal jaringan dicoba lagi di run berikutnya; alasan lain dicatat
+            if not page.skipped_reason.startswith("gagal ambil"):
+                to_mark.append({"canonical": c, "result": "dilewati", "reason": page.skipped_reason})
             continue
 
         ex = extract(page.html or "")
@@ -90,6 +103,7 @@ def run_scan(
 
         if not is_candidate(verdict):
             stats.below_threshold += 1
+            to_mark.append({"canonical": c, "result": "bawah_ambang", "reason": verdict.category})
             continue
 
         inserted = store.insert({
@@ -101,11 +115,14 @@ def run_scan(
             "evidence": verdict.evidence,
             "query": query,
         })
+        to_mark.append({"canonical": c, "result": "kandidat", "reason": verdict.category})
         if inserted:
             stats.saved += 1
             log(f"[simpan] {verdict.category} {verdict.score:.2f} {c}")
         else:
             stats.skipped_known += 1
 
+    if to_mark:
+        store.mark_scanned(to_mark)
     stats.pages_fetched = fetcher.pages_fetched
     return stats

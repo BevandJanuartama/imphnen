@@ -56,6 +56,26 @@ class SupabaseRestStore(Store):
             found.update(r["canonical"] for r in rows or [])
         return found
 
+    def scanned(self, canonicals: Iterable[str]) -> Set[str]:
+        return ScannedUrls(self).scanned(canonicals)
+
+    def mark_scanned(self, rows: List[dict]) -> None:
+        ScannedUrls(self).mark(rows)
+
+    def count_candidates(self) -> int:
+        """Jumlah total baris di tabel candidates (dari header Content-Range)."""
+        url = self.table_url + "?" + urllib.parse.urlencode({"select": "id", "limit": "1"})
+        req = urllib.request.Request(url, headers={
+            "apikey": self.key, "Prefer": "count=exact", "Range": "0-0",
+        })
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                content_range = resp.headers.get("Content-Range", "") or ""
+        except urllib.error.HTTPError as e:
+            raise RuntimeError(f"Supabase HTTP {e.code}") from None
+        tail = content_range.split("/")[-1]
+        return int(tail) if tail.isdigit() else 0
+
     def insert(self, row: dict) -> bool:
         rows = self._request(
             "POST",
@@ -64,6 +84,41 @@ class SupabaseRestStore(Store):
             prefer="resolution=ignore-duplicates,return=representation",
         )
         return bool(rows)
+
+
+class ScannedUrls:
+    """Tabel scanned_urls lewat REST, memakai koneksi yang sama dengan SupabaseRestStore."""
+
+    def __init__(self, store: SupabaseRestStore):
+        self.store = store
+        self.table_url = store.table_url.replace("/candidates", "/scanned_urls")
+
+    def _req(self, method, query=None, body=None, prefer=None):
+        original = self.store.table_url
+        self.store.table_url = self.table_url
+        try:
+            return self.store._request(method, query, body=body, prefer=prefer)
+        finally:
+            self.store.table_url = original
+
+    def scanned(self, canonicals: Iterable[str]) -> Set[str]:
+        items = list(canonicals)
+        found: Set[str] = set()
+        for i in range(0, len(items), CHUNK):
+            chunk = items[i:i + CHUNK]
+            quoted = ",".join('"' + c.replace('"', '\\"') + '"' for c in chunk)
+            rows = self._req("GET", {"select": "canonical", "canonical": f"in.({quoted})"})
+            found.update(r["canonical"] for r in rows or [])
+        return found
+
+    def mark(self, rows: List[dict]) -> None:
+        for i in range(0, len(rows), CHUNK):
+            self._req(
+                "POST",
+                {"on_conflict": "canonical"},
+                body=rows[i:i + CHUNK],
+                prefer="resolution=merge-duplicates,return=minimal",
+            )
 
 
 def export_csv(store: SupabaseRestStore, statuses: Sequence[str], out: TextIO) -> int:

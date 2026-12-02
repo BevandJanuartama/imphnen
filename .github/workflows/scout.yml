@@ -3,10 +3,16 @@ name: scout
 on:
   schedule:
     - cron: "0 */6 * * *"   # tiap 6 jam (UTC)
-  workflow_dispatch:         # bisa dipicu manual
+  workflow_dispatch:         # bisa dipicu manual, dan dipakai estafet
+    inputs:
+      depth:
+        description: "Nomor estafet (diisi otomatis)"
+        required: false
+        default: "0"
 
 permissions:
   contents: read
+  actions: write   # dibutuhkan untuk memicu run berikutnya (estafet)
 
 concurrency:
   group: scout
@@ -15,7 +21,7 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 340
     env:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
@@ -23,7 +29,10 @@ jobs:
       GOOGLE_CSE_CX: ${{ secrets.GOOGLE_CSE_CX }}
       SCOUT_USER_AGENT: ${{ secrets.SCOUT_USER_AGENT }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-      SCOUT_MAX_PAGES: "30"
+      SCOUT_MAX_PAGES: "1000"
+      SCOUT_TARGET_CANDIDATES: "1000"
+      SCOUT_MAX_ROUNDS: "20"
+      SCOUT_MAX_HOPS: "50"
     steps:
       - uses: actions/checkout@v4
 
@@ -38,4 +47,30 @@ jobs:
         run: python -m unittest discover -s tests -t . -v
 
       - name: Run scout
-        run: python -m scout run --feeds openphish phishtank
+        run: |
+          set -o pipefail
+          python -m scout run --feeds openphish phishtank --crt --pivot \
+            --seeds https://d21.team https://linkbio.it.com/momoplay057 \
+            https://sikitaja.it.com/essenet-01/ https://panen123.com/ 2>&1 | tee run.log
+
+      - name: Estafet ke run berikutnya
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          DEPTH: ${{ inputs.depth || '0' }}
+        run: |
+          TOTAL=$(python -m scout count)
+          PAGES=$(grep -oE 'halaman diambil +: [0-9]+' run.log | grep -oE '[0-9]+$' | tail -n 1)
+          NEXT=$((DEPTH + 1))
+          echo "kandidat=$TOTAL target=$SCOUT_TARGET_CANDIDATES halaman_run=${PAGES:-0} estafet=$DEPTH"
+          if [ "$TOTAL" -ge "$SCOUT_TARGET_CANDIDATES" ]; then
+            echo "Target tercapai. Estafet berhenti."
+          elif [ "${PAGES:-0}" -eq 0 ]; then
+            echo "Run ini tidak mengambil halaman baru. Estafet berhenti."
+          elif [ "$NEXT" -gt "$SCOUT_MAX_HOPS" ]; then
+            echo "Batas estafet tercapai. Berhenti."
+          else
+            gh workflow run scout.yml --ref main -f depth="$NEXT"
+            echo "Run berikutnya dijadwalkan (estafet $NEXT)."
+          fi

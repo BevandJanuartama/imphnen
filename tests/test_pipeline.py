@@ -111,5 +111,30 @@ class RunScanTest(unittest.TestCase):
         self.assertEqual(stats.gemini_calls, 0)
 
 
+class ScannedTest(unittest.TestCase):
+    def test_url_yang_sudah_diperiksa_dilewati_dan_hasil_dicatat(self):
+        class ScanStore(FakeStore):
+            def __init__(self):
+                super().__init__()
+                self.marked = []
+
+            def scanned(self, canonicals):
+                return {"done.example"} & set(canonicals)
+
+            def mark_scanned(self, rows):
+                self.marked.extend(rows)
+
+        search = search_factory({"q1": ["https://done.example/", "https://bet.example/", "https://toko.example/"]})
+        fetcher = FakeFetcher({"https://bet.example/": BETTING_HTML, "https://toko.example/": SHOP_HTML,
+                               "https://done.example/": BETTING_HTML})
+        store = ScanStore()
+        stats = run_scan(["q1"], search, fetcher, store, max_pages=10, log=lambda m: None)
+
+        self.assertEqual(fetcher.pages_fetched, 2)            # done.example tidak diambil
+        self.assertEqual(stats.skipped_known, 1)
+        results = {r["canonical"]: r["result"] for r in store.marked}
+        self.assertEqual(results, {"bet.example": "kandidat", "toko.example": "bawah_ambang"})
+
+
 if __name__ == "__main__":
     unittest.main()
