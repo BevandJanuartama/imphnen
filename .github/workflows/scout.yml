@@ -32,7 +32,6 @@ jobs:
       SCOUT_MAX_PAGES: "1000"
       SCOUT_TARGET_CANDIDATES: "1000"
       SCOUT_MAX_ROUNDS: "20"
-      SCOUT_MAX_HOPS: "50"
     steps:
       - uses: actions/checkout@v4
 
@@ -51,7 +50,9 @@ jobs:
           set -o pipefail
           python -m scout run --feeds openphish phishtank --crt --pivot \
             --seeds https://d21.team https://linkbio.it.com/momoplay057 \
-            https://sikitaja.it.com/essenet-01/ https://panen123.com/ 2>&1 | tee run.log
+            https://sikitaja.it.com/essenet-01/ https://panen123.com/ \
+            "https://1wkkxh.life/en/?p=7cha" https://lkys.pro/4317 https://gabrbr.site/r3NYPZny \
+            2>&1 | tee run.log
 
       - name: Estafet ke run berikutnya
         if: success()
@@ -66,11 +67,13 @@ jobs:
           echo "kandidat=$TOTAL target=$SCOUT_TARGET_CANDIDATES halaman_run=${PAGES:-0} estafet=$DEPTH"
           if [ "$TOTAL" -ge "$SCOUT_TARGET_CANDIDATES" ]; then
             echo "Target tercapai. Estafet berhenti."
-          elif [ "${PAGES:-0}" -eq 0 ]; then
-            echo "Run ini tidak mengambil halaman baru. Estafet berhenti."
-          elif [ "$NEXT" -gt "$SCOUT_MAX_HOPS" ]; then
-            echo "Batas estafet tercapai. Berhenti."
-          else
-            gh workflow run scout.yml --ref main -f depth="$NEXT"
-            echo "Run berikutnya dijadwalkan (estafet $NEXT)."
+            exit 0
           fi
+          if [ "${PAGES:-0}" -eq 0 ]; then
+            # Tidak ada halaman baru: tunggu 60 menit sebelum mencoba lagi
+            # (pivot dari kandidat baru bisa memunculkan halaman baru nanti).
+            echo "Tidak ada halaman baru. Menunggu 60 menit sebelum estafet berikutnya."
+            sleep 3600
+          fi
+          gh workflow run scout.yml --ref main -f depth="$NEXT"
+          echo "Run berikutnya dijadwalkan (estafet $NEXT)."
