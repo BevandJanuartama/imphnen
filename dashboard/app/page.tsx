@@ -1,11 +1,20 @@
 import Link from "next/link";
 import CandidateTable from "@/components/CandidateTable";
 import ThemeToggle from "@/components/ThemeToggle";
-import { CATEGORIES, PAGE_SIZE, PAGE_SIZES, listCandidates, type Candidate } from "@/lib/supabase";
+import {
+  CATEGORIES,
+  DEFAULT_SORT,
+  PAGE_SIZE,
+  PAGE_SIZES,
+  SORTS,
+  listCandidates,
+  type Candidate,
+  type SortKey,
+} from "@/lib/supabase";
 
 export const dynamic = "force-dynamic";
 
-type SearchParams = Promise<{ category?: string; page?: string; pageSize?: string }>;
+type SearchParams = Promise<{ category?: string; page?: string; pageSize?: string; sort?: string }>;
 
 // Daftar nomor halaman, dengan "…" bila terlalu banyak
 function pageNumbers(current: number, count: number): (number | "…")[] {
@@ -26,6 +35,7 @@ export default async function Page({ searchParams }: { searchParams: SearchParam
   const requested = Number.parseInt(sp.pageSize ?? "", 10);
   const pageSize = (PAGE_SIZES as readonly number[]).includes(requested) ? requested : PAGE_SIZE;
   const page = Math.max(1, Number.parseInt(sp.page ?? "1", 10) || 1);
+  const sort: SortKey = sp.sort && sp.sort in SORTS ? (sp.sort as SortKey) : DEFAULT_SORT;
 
   let rows: Candidate[] = [];
   let total = 0;
@@ -33,7 +43,7 @@ export default async function Page({ searchParams }: { searchParams: SearchParam
   let currentPage = page;
   let error: string | null = null;
   try {
-    const data = await listCandidates({ category, page, pageSize });
+    const data = await listCandidates({ category, page, pageSize, sort });
     rows = data.rows;
     total = data.total;
     pageCount = data.pageCount;
@@ -45,6 +55,7 @@ export default async function Page({ searchParams }: { searchParams: SearchParam
   const href = (p: number) => {
     const q = new URLSearchParams();
     if (category) q.set("category", category);
+    if (sort !== DEFAULT_SORT) q.set("sort", sort);
     if (pageSize !== PAGE_SIZE) q.set("pageSize", String(pageSize));
     if (p > 1) q.set("page", String(p));
     const s = q.toString();
@@ -61,6 +72,14 @@ export default async function Page({ searchParams }: { searchParams: SearchParam
           <option value="">Semua</option>
           {CATEGORIES.map((c) => (
             <option key={c} value={c}>{c}</option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Urutkan
+        <select name="sort" defaultValue={sort}>
+          {(Object.keys(SORTS) as SortKey[]).map((k) => (
+            <option key={k} value={k}>{SORTS[k].label}</option>
           ))}
         </select>
       </label>

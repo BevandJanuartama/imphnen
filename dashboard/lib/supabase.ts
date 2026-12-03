@@ -45,7 +45,20 @@ export type Candidate = {
 export type Filter = {
   category?: string;
   status?: string;
+  sort?: string;
 };
+
+// Pilihan urutan. Nilai di kiri yang dikirim lewat URL; nilai di kanan dipakai ke PostgREST.
+export const SORTS = {
+  skor_tinggi: { label: "Skor tertinggi", order: "score.desc,id.desc" },
+  skor_rendah: { label: "Skor terendah", order: "score.asc,id.asc" },
+  waktu_baru: { label: "Terbaru", order: "found_at.desc,id.desc" },
+  waktu_lama: { label: "Terlama", order: "found_at.asc,id.asc" },
+  kategori: { label: "Kategori A-Z", order: "category.asc,score.desc" },
+  url_az: { label: "URL A-Z", order: "canonical.asc" },
+} as const;
+export type SortKey = keyof typeof SORTS;
+export const DEFAULT_SORT: SortKey = "skor_tinggi";
 
 function baseUrl(): string {
   const url = process.env.SUPABASE_URL;
@@ -68,7 +81,8 @@ const SELECT_COLUMNS = [
 function filteredUrl(filter: Filter, select: string): URL {
   const url = new URL(`${baseUrl()}/rest/v1/candidates`);
   url.searchParams.set("select", select);
-  url.searchParams.set("order", "score.desc,id.desc");
+  const sortKey = (filter.sort && filter.sort in SORTS ? filter.sort : DEFAULT_SORT) as SortKey;
+  url.searchParams.set("order", SORTS[sortKey].order);
   if (filter.category && (CATEGORIES as readonly string[]).includes(filter.category)) {
     url.searchParams.set("category", `eq.${filter.category}`);
   }

@@ -183,6 +183,11 @@ def cmd_run(args) -> int:
         return search(q)
 
     store = SupabaseRestStore(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
+    # Bersihkan cache lama dulu supaya URL itu diperiksa ulang dengan ambang terbaru
+    prune_days = _env_int("SCOUT_PRUNE_DAYS", 0) if os.environ.get("SCOUT_PRUNE_DAYS", "").strip() else 0
+    if prune_days > 0:
+        n = store.prune_scanned(PRUNABLE, prune_days)
+        print(f"[prune] {n} cache lama (> {prune_days} hari) dihapus", file=sys.stderr)
     target = getattr(args, "target", None)
     if target is None:
         target = _env_int("SCOUT_TARGET_CANDIDATES", 0) if os.environ.get("SCOUT_TARGET_CANDIDATES", "").strip() else 0
@@ -209,6 +214,19 @@ def cmd_run(args) -> int:
     print(f"di bawah ambang        : {stats.below_threshold}")
     print(f"panggilan Gemini       : {stats.gemini_calls}")
     print(f"disimpan (baru)        : {stats.saved}")
+    return 0
+
+
+PRUNABLE = ["bawah_ambang", "dilewati"]
+
+
+def cmd_prune(args) -> int:
+    _require(["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"])
+    store = SupabaseRestStore(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
+    results = args.results or PRUNABLE
+    n = store.prune_scanned(results, args.older_than_days)
+    umur = f" yang lebih dari {args.older_than_days} hari" if args.older_than_days else ""
+    print(f"dihapus dari scanned_urls{umur} ({', '.join(results)}): {n}")
     return 0
 
 
@@ -250,6 +268,13 @@ def main(argv=None) -> int:
     p_run.add_argument("--crt", action="store_true",
                        help="ambil domain dari log sertifikat publik (crt.sh) untuk kata kunci judi")
     p_run.set_defaults(func=cmd_run)
+
+    p_prune = sub.add_parser("prune", help="hapus cache scanned_urls (bawah_ambang dan dilewati secara default)")
+    p_prune.add_argument("--results", nargs="+", choices=["kandidat", "bawah_ambang", "dilewati"],
+                         help="hasil yang dihapus (default: bawah_ambang dilewati)")
+    p_prune.add_argument("--older-than-days", type=int, default=0,
+                         help="hanya hapus yang lebih tua dari N hari (default 0 = semua)")
+    p_prune.set_defaults(func=cmd_prune)
 
     p_cnt = sub.add_parser("count", help="cetak jumlah kandidat di database")
     p_cnt.set_defaults(func=cmd_count)

@@ -9,8 +9,10 @@ dan catatan yang sudah diubah manual di dashboard tidak pernah ditimpa.
 
 import csv
 import json
+import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime, timedelta, timezone
 from typing import Iterable, List, Sequence, Set, TextIO
 
 from .pipeline import Store
@@ -58,6 +60,9 @@ class SupabaseRestStore(Store):
 
     def scanned(self, canonicals: Iterable[str]) -> Set[str]:
         return ScannedUrls(self).scanned(canonicals)
+
+    def prune_scanned(self, results: Sequence[str], older_than_days: int = 0) -> int:
+        return ScannedUrls(self).delete(results, older_than_days)
 
     def mark_scanned(self, rows: List[dict]) -> None:
         ScannedUrls(self).mark(rows)
@@ -110,6 +115,24 @@ class ScannedUrls:
             rows = self._req("GET", {"select": "canonical", "canonical": f"in.({quoted})"})
             found.update(r["canonical"] for r in rows or [])
         return found
+
+    def delete(self, results: Sequence[str], older_than_days: int = 0) -> int:
+        """Hapus cache hasil tertentu. Mengembalikan jumlah baris yang dihapus (perkiraan dari Content-Range)."""
+        query = {"result": "in.(" + ",".join(results) + ")"}
+        if older_than_days > 0:
+            cutoff = datetime.now(timezone.utc) - timedelta(days=older_than_days)
+            query["scanned_at"] = "lt." + cutoff.isoformat()
+        url = self.table_url.replace("/candidates", "/scanned_urls") + "?" + urllib.parse.urlencode(query)
+        req = urllib.request.Request(url, method="DELETE", headers={
+            "apikey": self.store.key, "Prefer": "count=exact,return=minimal",
+        })
+        try:
+            with urllib.request.urlopen(req, timeout=self.store.timeout) as resp:
+                content_range = resp.headers.get("Content-Range", "") or ""
+        except urllib.error.HTTPError as e:
+            raise RuntimeError(f"Supabase HTTP {e.code}") from None
+        tail = content_range.split("/")[-1]
+        return int(tail) if tail.isdigit() else 0
 
     def mark(self, rows: List[dict]) -> None:
         for i in range(0, len(rows), CHUNK):

@@ -32,6 +32,7 @@ jobs:
       SCOUT_MAX_PAGES: "1000"
       SCOUT_TARGET_CANDIDATES: "1000"
       SCOUT_MAX_ROUNDS: "20"
+      SCOUT_PRUNE_DAYS: "2"
     steps:
       - uses: actions/checkout@v4
 

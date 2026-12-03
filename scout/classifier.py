@@ -12,7 +12,7 @@ from typing import Dict, List, Tuple
 
 MIN_GROUPS = 2
 NEWS_PENALTY = 0.2
-SAVE_THRESHOLD = 0.35     # di bawah ini tidak disimpan sebagai kandidat
+SAVE_THRESHOLD = 0.30     # di bawah ini tidak disimpan sebagai kandidat
 GEMINI_LOW = 0.35         # band tengah untuk klasifikasi Gemini (opsional)
 GEMINI_HIGH = 0.70
 
