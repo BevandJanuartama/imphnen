@@ -9,6 +9,7 @@ dan catatan yang sudah diubah manual di dashboard tidak pernah ditimpa.
 
 import csv
 import json
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -22,10 +23,11 @@ EXPORT_COLUMNS = [
     "query", "found_at", "review_note", "reviewed_at",
 ]
 CHUNK = 100
+RETRIES = 3
 
 
 class SupabaseRestStore(Store):
-    def __init__(self, supabase_url: str, service_key: str, timeout: int = 30):
+    def __init__(self, supabase_url: str, service_key: str, timeout: int = 60):
         self.table_url = supabase_url.rstrip("/") + "/rest/v1/candidates"
         self.key = service_key
         self.timeout = timeout
@@ -39,13 +41,20 @@ class SupabaseRestStore(Store):
             headers["Prefer"] = prefer
         data = json.dumps(body).encode("utf-8") if body is not None else None
         req = urllib.request.Request(url, data=data, headers=headers, method=method)
-        try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                raw = resp.read()
-        except urllib.error.HTTPError as e:
-            # Jangan cetak URL/header (memuat key). Cukup status dan potongan pesan.
-            detail = e.read()[:200].decode("utf-8", errors="replace")
-            raise RuntimeError(f"Supabase HTTP {e.code}: {detail}") from None
+        # Error jaringan sementara (timeout, koneksi putus) dicoba ulang dengan jeda naik
+        for attempt in range(RETRIES + 1):
+            try:
+                with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                    raw = resp.read()
+                break
+            except urllib.error.HTTPError as e:
+                # Jangan cetak URL/header (memuat key). Cukup status dan potongan pesan.
+                detail = e.read()[:200].decode("utf-8", errors="replace")
+                raise RuntimeError(f"Supabase HTTP {e.code}: {detail}") from None
+            except (urllib.error.URLError, TimeoutError, ConnectionError, OSError):
+                if attempt == RETRIES:
+                    raise RuntimeError("Supabase tidak merespons setelah beberapa percobaan") from None
+                time.sleep(5 * (attempt + 1))
         return json.loads(raw) if raw else None
 
     def existing(self, canonicals: Iterable[str]) -> Set[str]:
