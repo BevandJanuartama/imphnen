@@ -29,7 +29,8 @@ jobs:
       GOOGLE_CSE_CX: ${{ secrets.GOOGLE_CSE_CX }}
       SCOUT_USER_AGENT: ${{ secrets.SCOUT_USER_AGENT }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-      SCOUT_MAX_PAGES: "1000"
+      SCOUT_MAX_PAGES: "300"
+      PYTHONUNBUFFERED: "1"
       SCOUT_TARGET_CANDIDATES: "1000"
       SCOUT_MAX_ROUNDS: "20"
       SCOUT_PRUNE_DAYS: "2"
@@ -49,7 +50,7 @@ jobs:
       - name: Run scout
         run: |
           set -o pipefail
-          python -m scout run --feeds openphish phishtank --crt --pivot \
+          python -m scout run --crt --pivot \
             --seeds https://d21.team https://linkbio.it.com/momoplay057 \
             https://sikitaja.it.com/essenet-01/ https://panen123.com/ \
             "https://1wkkxh.life/en/?p=7cha" https://lkys.pro/4317 https://gabrbr.site/r3NYPZny \

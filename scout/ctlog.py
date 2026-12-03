@@ -15,10 +15,8 @@ TIMEOUT = 60
 
 # Kata kunci judi/penipuan yang umum dipakai pada nama domain Indonesia.
 CT_KEYWORDS = [
-    "slot", "gacor", "judi", "judol", "togel", "casino", "maxwin", "sbobet", "bandar",
-    "pragmatic", "rtp", "mahjong", "zeus", "pgsoft", "depo", "bonus", "live22",
-    "sicbo", "baccarat", "roulette", "poker", "dominoqq", "bola", "parlay",
-    "toto", "hoki", "jackpot", "scatter", "spaceman", "olympus", "starlight",
+    "slot", "gacor", "judi", "judol", "togel", "casino", "maxwin", "sbobet",
+    "toto", "jackpot", "bandar",
 ]
 
 

@@ -17,7 +17,7 @@ from urllib.robotparser import RobotFileParser
 from urllib.parse import urlsplit
 
 MIN_DELAY_SECONDS = 3.0
-TIMEOUT_SECONDS = 15
+TIMEOUT_SECONDS = 8
 MAX_HTML_BYTES = 2_000_000
 
 # Suffix host pemerintah: dilewati dari antrean
