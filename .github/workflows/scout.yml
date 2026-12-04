@@ -57,6 +57,7 @@ jobs:
             https://momoplay4d.com https://dadu4dbro.com https://erigo4d.health https://smartnute.com \
             https://kerang123.aksescuan.link/login https://situs-slot-gacor--dorahoki.pages.dev \
             https://slot--5k.pages.dev https://slot-gacor--camar4444.pages.dev \
+            https://nagasukses21.com https://benyamnarestaurant.com https://raviolismillbury.com https://bronco-services.com https://cleaversrestaurant.com \
             2>&1 | tee run.log
 
       - name: Estafet ke run berikutnya
