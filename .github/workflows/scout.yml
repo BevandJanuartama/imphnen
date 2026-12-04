@@ -54,6 +54,9 @@ jobs:
             --seeds https://d21.team https://linkbio.it.com/momoplay057 \
             https://sikitaja.it.com/essenet-01/ https://panen123.com/ \
             "https://1wkkxh.life/en/?p=7cha" https://lkys.pro/4317 https://gabrbr.site/r3NYPZny \
+            https://momoplay4d.com https://dadu4dbro.com https://erigo4d.health https://smartnute.com \
+            https://kerang123.aksescuan.link/login https://situs-slot-gacor--dorahoki.pages.dev \
+            https://slot--5k.pages.dev https://slot-gacor--camar4444.pages.dev \
             2>&1 | tee run.log
 
       - name: Estafet ke run berikutnya
