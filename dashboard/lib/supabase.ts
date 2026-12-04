@@ -150,6 +150,100 @@ export async function listAllUrls(filter: Filter): Promise<string[]> {
   return out;
 }
 
+// ---- Halaman scanned_urls (hanya yang bukan kandidat) ----
+
+export const SCAN_RESULTS = ["dilewati", "bawah_ambang"] as const;
+export type ScanResult = (typeof SCAN_RESULTS)[number];
+
+export const SCAN_SORTS = {
+  waktu_baru: { label: "Terbaru", order: "scanned_at.desc,canonical.asc" },
+  waktu_lama: { label: "Terlama", order: "scanned_at.asc,canonical.asc" },
+  url_az: { label: "URL A-Z", order: "canonical.asc" },
+  alasan: { label: "Alasan A-Z", order: "reason.asc,canonical.asc" },
+} as const;
+export type ScanSortKey = keyof typeof SCAN_SORTS;
+export const DEFAULT_SCAN_SORT: ScanSortKey = "waktu_baru";
+
+export type ScannedRow = {
+  canonical: string;
+  result: ScanResult;
+  reason: string | null;
+  scanned_at: string;
+};
+
+export type ScanFilter = {
+  result?: string; // "" = semua (dilewati + bawah_ambang)
+  sort?: string;
+};
+
+// Baca lewat service role key, hanya di server. Anon key belum punya grant SELECT ke scanned_urls.
+function scanKey(): string {
+  return requireEnv("SUPABASE_SERVICE_ROLE_KEY");
+}
+
+function scannedUrl(filter: ScanFilter, select: string): URL {
+  const url = new URL(`${baseUrl()}/rest/v1/scanned_urls`);
+  url.searchParams.set("select", select);
+  const sortKey = (filter.sort && filter.sort in SCAN_SORTS ? filter.sort : DEFAULT_SCAN_SORT) as ScanSortKey;
+  url.searchParams.set("order", SCAN_SORTS[sortKey].order);
+  // Kandidat tidak pernah masuk halaman ini
+  if (filter.result && (SCAN_RESULTS as readonly string[]).includes(filter.result)) {
+    url.searchParams.set("result", `eq.${filter.result}`);
+  } else {
+    url.searchParams.set("result", `in.(${SCAN_RESULTS.join(",")})`);
+  }
+  return url;
+}
+
+export type ScanPage = {
+  rows: ScannedRow[];
+  total: number;
+  page: number;
+  pageSize: number;
+  pageCount: number;
+};
+
+export async function listScanned(
+  filter: ScanFilter & { page?: number; pageSize?: number },
+): Promise<ScanPage> {
+  const pageSize = (PAGE_SIZES as readonly number[]).includes(filter.pageSize ?? -1)
+    ? (filter.pageSize as number)
+    : PAGE_SIZE;
+  const page = Math.max(1, Math.floor(filter.page ?? 1));
+  const url = scannedUrl(filter, "canonical,result,reason,scanned_at");
+  url.searchParams.set("limit", String(pageSize));
+  url.searchParams.set("offset", String((page - 1) * pageSize));
+
+  const res = await fetch(url, {
+    headers: { apikey: scanKey(), Authorization: `Bearer ${scanKey()}`, Prefer: "count=exact" },
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`Gagal membaca scanned_urls (HTTP ${res.status})`);
+  const range = res.headers.get("content-range") ?? "";
+  const total = Number(range.split("/")[1]) || 0;
+  const rows = (await res.json()) as ScannedRow[];
+  return { rows, total, page, pageSize, pageCount: Math.max(1, Math.ceil(total / pageSize)) };
+}
+
+export async function listAllScannedUrls(filter: ScanFilter): Promise<string[]> {
+  const out: string[] = [];
+  const chunk = 1000;
+  for (let offset = 0; offset < 200_000; offset += chunk) {
+    const url = scannedUrl(filter, "canonical");
+    url.searchParams.set("limit", String(chunk));
+    url.searchParams.set("offset", String(offset));
+    const res = await fetch(url, {
+      headers: { apikey: scanKey(), Authorization: `Bearer ${scanKey()}` },
+      cache: "no-store",
+    });
+    if (!res.ok) throw new Error(`Gagal membaca scanned_urls (HTTP ${res.status})`);
+    const rows = (await res.json()) as { canonical: string }[];
+    out.push(...rows.map((r) => r.canonical));
+    if (rows.length < chunk) break;
+  }
+  return out;
+}
+
 export async function updateCandidate(
   id: number,
   patch: { status: Status; review_note: string | null },

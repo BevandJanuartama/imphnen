@@ -103,6 +103,7 @@ export default async function Page({ searchParams }: { searchParams: SearchParam
           <p className="muted small">Kandidat untuk verifikasi manual. Tidak ada pengiriman otomatis.</p>
         </div>
         <div className="topbar-actions">
+          <Link className="btn secondary" href="/scanned">URL dipindai</Link>
           <a className="btn secondary" href={exportHref} download>Export CSV (link)</a>
           <ThemeToggle />
         </div>
