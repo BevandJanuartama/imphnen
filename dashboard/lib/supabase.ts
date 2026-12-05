@@ -266,3 +266,46 @@ export async function updateCandidate(
   const rows = (await res.json()) as Candidate[];
   return rows[0] ?? null;
 }
+
+// Hapus kandidat. Baris scanned_urls tetap ada (result "kandidat"), jadi scout tidak memasukkannya lagi.
+export async function deleteCandidate(id: number): Promise<boolean> {
+  const url = new URL(`${baseUrl()}/rest/v1/candidates`);
+  url.searchParams.set("id", `eq.${id}`);
+  const res = await fetch(url, {
+    method: "DELETE",
+    headers: { apikey: requireEnv("SUPABASE_SERVICE_ROLE_KEY"), Prefer: "return=representation" },
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`Gagal menghapus kandidat (HTTP ${res.status})`);
+  const rows = (await res.json()) as { id: number }[];
+  return rows.length > 0;
+}
+
+// Canonical berurutan skor tertinggi, posisi from..to (1-based, inklusif).
+export async function listCanonicalRange(category: string, from: number, to: number): Promise<string[]> {
+  const url = filteredUrl({ category, sort: "skor_tinggi" }, "canonical");
+  url.searchParams.set("limit", String(to - from + 1));
+  url.searchParams.set("offset", String(from - 1));
+  const res = await fetch(url, {
+    headers: { apikey: requireEnv("SUPABASE_ANON_KEY") },
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`Gagal membaca batch (HTTP ${res.status})`);
+  const rows = (await res.json()) as { canonical: string }[];
+  return rows.map((r) => r.canonical);
+}
+
+// Hapus banyak kandidat sekaligus. Mengembalikan jumlah baris yang benar-benar dihapus.
+export async function deleteCandidates(ids: number[]): Promise<number> {
+  if (ids.length === 0) return 0;
+  const url = new URL(`${baseUrl()}/rest/v1/candidates`);
+  url.searchParams.set("id", `in.(${ids.map((n) => Math.floor(n)).join(",")})`);
+  const res = await fetch(url, {
+    method: "DELETE",
+    headers: { apikey: requireEnv("SUPABASE_SERVICE_ROLE_KEY"), Prefer: "return=representation" },
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`Gagal menghapus kandidat (HTTP ${res.status})`);
+  const rows = (await res.json()) as { id: number }[];
+  return rows.length;
+}

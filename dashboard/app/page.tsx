@@ -113,7 +113,7 @@ export default async function Page({ searchParams }: { searchParams: SearchParam
 
       <p className="muted small count">{total} kandidat</p>
 
-      <CandidateTable rows={rows} offset={offset} filters={filters} />
+      <CandidateTable rows={rows} offset={offset} total={total} category={category} filters={filters} />
 
       {pageCount > 1 && (
         <nav className="pager" aria-label="Halaman">

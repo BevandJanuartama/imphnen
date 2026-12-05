@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { STATUSES, updateCandidate, type Status } from "@/lib/supabase";
+import { STATUSES, deleteCandidate, updateCandidate, type Status } from "@/lib/supabase";
 
 // Satu-satunya jalur untuk mengubah status. Tidak ada submit otomatis ke form hackathon;
 // status "sudah_submit" hanya diubah manual lewat dashboard ini.
@@ -45,5 +45,23 @@ export async function PATCH(
     return NextResponse.json({ ok: true, candidate: updated });
   } catch {
     return NextResponse.json({ error: "gagal menyimpan ke database" }, { status: 502 });
+  }
+}
+
+// Hapus kandidat dari daftar (tombol Hapus). Tidak mengubah scanned_urls.
+export async function DELETE(
+  _request: Request,
+  ctx: { params: Promise<{ id: string }> },
+) {
+  const { id: rawId } = await ctx.params;
+  if (!/^\d+$/.test(rawId)) {
+    return NextResponse.json({ error: "id tidak valid" }, { status: 400 });
+  }
+  try {
+    const ok = await deleteCandidate(Number(rawId));
+    if (!ok) return NextResponse.json({ error: "kandidat tidak ditemukan" }, { status: 404 });
+    return NextResponse.json({ ok: true });
+  } catch {
+    return NextResponse.json({ error: "gagal menghapus dari database" }, { status: 502 });
   }
 }
